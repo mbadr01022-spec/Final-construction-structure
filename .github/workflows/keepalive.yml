@@ -1,0 +1,16 @@
+name: keep-supabase-awake
+on:
+  schedule:
+    - cron: '0 6 */3 * *'   # كل 3 أيام
+  workflow_dispatch: {}
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ping Supabase
+        run: |
+          URL=$(grep -o 'url:"https://[^"]*"' index.html | head -1 | sed 's/url:"//; s/"$//')
+          KEY=$(grep -o 'anonKey:"[^"]*"' index.html | head -1 | sed 's/anonKey:"//; s/"$//')
+          echo "pinging $URL"
+          curl -sS -o /dev/null -w "%{http_code}\n" "$URL/rest/v1/app_data?select=k&limit=1" -H "apikey: $KEY"
