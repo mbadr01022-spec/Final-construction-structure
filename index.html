@@ -538,6 +538,7 @@ function mkExtract(o,ex){
  const P=projOf(o.project);const x=ex||{id:uid()};
  const pv=o.vatIn!==undefined?parseVatIn(o.vatIn):{pct:+o.vatPct||0,amt:(o.vatAmt==null||o.vatAmt==='')?null:+o.vatAmt};
  Object.assign(x,{project:o.project,no:String(o.no),date:o.date,qty:r2(o.qty||0),work:r2(o.work),cv:3,vatPct:pv.pct,vatAmt:pv.amt,retPct:+o.retPct||0,whPct:+o.whPct||0,adv:r2(o.adv),advV:0,other:r2(o.other),note:o.note||''});
+ if(o.items&&o.items.length)x.items=o.items.map(i=>({d:i.d,unit:i.unit,qty:i.qty,price:i.price}));else delete x.items;
  const c=xcalc(x);
  const lines=[{acc:'1100',dr:c.net},{acc:'1110',dr:c.ret},{acc:'2040',dr:c.adv},{acc:'1120',dr:c.wh},{acc:'4090',dr:c.oth},{acc:'4010',cr:c.work},{acc:'2050',cr:c.vat}];
  const vb=[{d:'out',k:c.vat>0?'std':'zero',base:c.base,vat:c.vat}];
@@ -822,6 +823,9 @@ function openX(id){
  const defs=p=>{const P=projOf(p);return{vat:DB.settings.vat+'%',ret:P&&P.ret!==''&&P.ret!=null?P.ret:DB.settings.ret,wh:P&&P.wh!==''&&P.wh!=null?P.wh:DB.settings.wh};};
  const d=ex?{vat:(ex.vatAmt!=null&&ex.vatAmt!==''&&ex.cv>=2)?ex.vatAmt:(ex.vatPct+'%'),ret:ex.retPct,wh:ex.whPct}:defs(pid);
  const body=`<div id="xf"><div class="grid2">${fld({k:'project',l:'المشروع',t:'proj'},pid).replace(/<option value="">[^<]*<\/option>/,'')}${fld({k:'no',l:'رقم المستخلص',t:'text'},ex?ex.no:nextNo(pid)).replace(' list="parties"','')}${fld({k:'date',l:'تاريخ المستخلص',t:'date'},ex?ex.date:TODAY)}${fld({k:'qty',l:'الكمية المنفذة (<span id="xunit">متر</span>)',t:'money',opt:1,h:'<span id="xrem"></span>'},ex&&ex.qty?ex.qty:'')}${fld({k:'work',l:'قيمة الأعمال المنفذة في المستخلص ده',t:'money',h:'القيمة الجارية للمستخلص (لو كتبت الكمية بتتحسب لوحدها = الكمية × سعر المتر)'},ex?ex.work:'')}
+ <div class="full" style="grid-column:1/-1"><b>📋 بنود المستخلص</b> <small style="color:#667">(اختياري — استخدمها لو فيه أكتر من بند أو أكتر من نوع متر، مثلًا: بلاط بالمتر المسطح + بردورات بالمتر الطولي)</small>
+ <div id="xitems"></div><button type="button" class="mini" data-xadd="1" style="margin-top:6px">➕ إضافة بند</button>
+ <div class="hint" id="xitnote" style="margin-top:4px"></div></div>
  <div class="full" style="grid-column:1/-1"><b>① خصومات قبل الضريبة</b></div>
  ${fld({k:'adv',l:'خصم دفعة مقدمة',t:'money',opt:1,h:'<span id="xadv"></span>'},ex?ex.adv:'')}${fld({k:'other',l:'خصومات أخرى (غرامات / تأمينات...)',t:'money',opt:1},ex?ex.other:'')}
  <div class="full" style="grid-column:1/-1"><b>② الضريبة (على الباقي بعد الخصومات أعلاه)</b></div>
@@ -830,13 +834,15 @@ function openX(id){
  ${fld({k:'retPct',l:'محتجز ضمان الأعمال % (من قيمة الأعمال)',t:'money',opt:1,h:'الضريبة بتستحق على كامل القيمة حتى لو المحتجز اتأخر — حسب دليل الهيئة لقطاع المقاولات'},d.ret)}${fld({k:'whPct',l:'خصم ضريبي آخر مخصوم من العميل %',t:'money',opt:1,h:'غالبًا 0 — مفيش استقطاع على المقاول المقيم'},d.wh)}
  ${fld({k:'note',l:'ملاحظات',t:'text',opt:1,w:'full'},ex?ex.note:'').replace(' list="parties"','')}</div><div id="xprev" style="margin-top:14px"></div></div>`;
  modal(ex?'تعديل مستخلص':'مستخلص جديد',body,[{t:'حفظ المستخلص',cls:'pri',fn:()=>saveX(ex)},{t:'إلغاء',fn:()=>{}}],true);
- window._xex=ex;xPreview();}
-function readX(){const v=readForm($('#xf'));return{project:v.project,no:v.no,date:v.date,qty:v.qty,work:v.work,vatIn:v.vatIn,retPct:v.retPct,whPct:v.whPct,adv:v.adv,other:v.other,note:v.note};}
+ window._xex=ex;xItemsInit(ex);xPreview();}
+function readX(){const v=readForm($('#xf'));const it=xItemsRead(),P=projOf(v.project);let work=v.work,qty=v.qty;
+ if(it.length){work=r2(it.reduce((a,i)=>a+i.amt,0));qty=r2(it.filter(i=>P&&i.unit===(P.unit||'m2')).reduce((a,i)=>a+i.qty,0));}
+ return{project:v.project,no:v.no,date:v.date,qty:qty,work:work,items:it,vatIn:v.vatIn,retPct:v.retPct,whPct:v.whPct,adv:v.adv,other:v.other,note:v.note};}
 function xRows(c,x,row){
  if(x.cv===3)return row('قيمة الأعمال المنفذة',c.work)+row('− خصم دفعة مقدمة',-c.adv)+row('− خصومات أخرى',-c.oth)+row('الباقي بعد الخصومات (الخاضع للضريبة)',c.base,'rt')+row('+ ضريبة القيمة المضافة ('+vatTxt(x)+')',c.vat)+row('إجمالي الفاتورة شامل الضريبة',c.total,'rt')+row('− محتجز ضمان ('+(x.retPct||0)+'% من قيمة الأعمال)',-c.ret)+(c.wh?row('− خصم ضريبي آخر ('+(x.whPct||0)+'%)',-c.wh):'')+row('صافي المستحق تحصيله',c.net,'rf');
  if(!x.cv)return row('قيمة الأعمال',c.work)+row('+ ضريبة القيمة المضافة ('+(x.vatPct||0)+'%)',c.vat)+row('إجمالي المستخلص',c.total,'rt')+row('− محتجز ضمان ('+(x.retPct||0)+'%)',-c.ret)+row('− خصم دفعة مقدمة',-c.adv)+(c.advV?row('− ضريبة الدفعة المقدمة',-c.advV):'')+row('− خصم ضريبي آخر ('+(x.whPct||0)+'%)',-c.wh)+row('− خصومات أخرى',-c.oth)+row('صافي المستحق',c.net,'rf');
  return row('قيمة الأعمال المنفذة',c.work)+row('− محتجز ضمان ('+(x.retPct||0)+'%)',-c.ret)+row('− خصم دفعة مقدمة',-c.adv)+row('− خصومات أخرى',-c.oth)+row('الباقي بعد الخصومات',c.base,'rt')+row('+ ضريبة القيمة المضافة ('+vatTxt(x)+')',c.vat)+(c.wh?row('− خصم ضريبي آخر ('+(x.whPct||0)+'%)',-c.wh):'')+row('صافي المستحق تحصيله',c.net,'rf');}
-function xPreview(){const v0=readX();const v=xNorm(v0);const c=xcalc(v);const av=advAvail(v.project,window._xex&&window._xex.project===v.project?window._xex:null);
+function xPreview(){xItemsSync();const v0=readX();const v=xNorm(v0);const c=xcalc(v);const av=advAvail(v.project,window._xex&&window._xex.project===v.project?window._xex:null);
  $('#xadv').textContent='المتاح من الدفعات المقدمة على المشروع: '+fmt(av);
  xQtyInfo(v);
  const row=(l,n,cl)=>`<tr class="${cl||''}"><td>${l}</td><td class="n">${fmtc(n)}</td></tr>`;
@@ -850,13 +856,13 @@ function saveX(ex){const v0=readX(),v=xNorm(v0),pv=parseVatIn(v0.vatIn);
  const bs=String(v0.vatIn||'').trim();if(bs&&bs.indexOf('%')<0&&pv.amt>0&&pv.amt<=30&&c.base>1000&&!confirm('كتبت الضريبة '+pv.amt+' من غير علامة % — هتتحسب كمبلغ '+pv.amt+' ريال بس. لو تقصد نسبة اكتبها '+pv.amt+'%. تكمل بالمبلغ؟'))return false;
  const av=advAvail(v.project,ex&&ex.project===v.project?ex:null);if(v.adv>av+EPS&&!confirm('خصم الدفعة المقدمة ('+fmt(v.adv)+') أكبر من المتاح على المشروع ('+fmt(av)+'). متأكد؟ (تأكد إنك سجلت الدفعة المقدمة على نفس المشروع)'))return false;
  const qw=qtyWarn(v,ex);if(qw&&!confirm(qw))return false;
- v.no=String(v.no).trim();mkExtract(v,ex||null);save();toast('تم حفظ المستخلص ✓');refresh();}
+ const bad=xItemsBad();if(bad)return err(bad);v.no=String(v.no).trim();mkExtract(v,ex||null);save();toast('تم حفظ المستخلص ✓');refresh();}
 function openCollect(id){const x=DB.extracts.find(v=>v.id===id),s=xstatus(x);
  modal('💵 تحصيل من مستخلص رقم '+esc(x.no),`<p class="hint">${esc(projN(x.project))} — المتبقي: <b>${fmt(s.rem)}</b></p><div class="grid2">${fld({k:'date',l:'تاريخ التحصيل',t:'date'},TODAY)}${fld({k:'amt',l:'المبلغ المحصل',t:'money'},s.rem)}${fld({k:'into',l:'اتحط في',t:'pay'},'1020')}${fld({k:'note',l:'ملاحظة (رقم شيك/تحويل)',t:'text',opt:1}).replace(' list="parties"','')}</div>`,[{t:'تسجيل التحصيل',cls:'pri',fn:()=>{const v=readForm($('#modal'));if(!(v.amt>0))return err('اكتب المبلغ');if(v.amt>s.rem+EPS)return err('المبلغ أكبر من المتبقي ('+fmt(s.rem)+')');if(!checkLock(v.date))return false;mkReceipt(id,v.date,v.amt,v.into,v.note);save();toast('تم تسجيل التحصيل ✓');refresh();}},{t:'إلغاء',fn:()=>{}}]);}
 function viewX(id){const x=DB.extracts.find(v=>v.id===id),s=xstatus(x),P=projOf(x.project)||{};
  const row=(l,n,c)=>`<tr class="${c||''}"><td>${l}</td><td class="n">${fmtc(n)}</td></tr>`;
  const rc=DB.entries.filter(e=>e.type==='receipt'&&e.ref===id).sort(byDate);
- modal('مستخلص رقم '+esc(x.no),`<div class="stmt">${repHead('مستخلص أعمال رقم ('+esc(x.no)+')','')}<table class="tbl"><tbody><tr><td><b>المشروع:</b> ${esc(P.name)}</td><td><b>العميل:</b> ${esc(P.client)}</td><td><b>التاريخ:</b> ${fdate(x.date)}</td></tr></tbody></table><br><table class="tbl rep" style="max-width:520px"><tbody>${xRows(s.c,x,row)}${row('المحصل',s.r)}${row('المتبقي',s.rem,'rt')}</tbody></table>${x.qty?`<p>الكمية المنفذة في المستخلص: <b>${fmtq(x.qty)} ${unitS(P)}</b>${P.price>0?(()=>{const q=pq(P);return' — المتبقي عند المقاول الرئيسي (حاليًا): <b>'+fmtq(q.rem)+' '+unitS(P)+'</b>';})():''}</p>`:''}${x.note?`<p>ملاحظات: ${esc(x.note)}</p>`:''}${rc.length?`<h3>التحصيلات</h3><table class="tbl"><tbody>${rc.map(e=>`<tr><td>${fdate(e.date)}</td><td>${esc(e.desc)}</td><td class="n">${fmt(e.lines[0].dr)}</td></tr>`).join('')}</tbody></table>`:''}</div>`,[{t:'🧾 فاتورة ضريبية (QR)',cls:'pri',fn:()=>{taxInvoice(id);return false;}},{t:'🖨 طباعة',fn:()=>{document.body.classList.add('pm');window.print();setTimeout(()=>document.body.classList.remove('pm'),500);return false;}},{t:'إغلاق',fn:()=>{}}],true);}
+ modal('مستخلص رقم '+esc(x.no),`<div class="stmt">${repHead('مستخلص أعمال رقم ('+esc(x.no)+')','')}<table class="tbl"><tbody><tr><td><b>المشروع:</b> ${esc(P.name)}</td><td><b>العميل:</b> ${esc(P.client)}</td><td><b>التاريخ:</b> ${fdate(x.date)}</td></tr></tbody></table>${xItemsTable(x)}<br><table class="tbl rep" style="max-width:520px"><tbody>${xRows(s.c,x,row)}${row('المحصل',s.r)}${row('المتبقي',s.rem,'rt')}</tbody></table>${x.qty?`<p>الكمية المنفذة في المستخلص: <b>${fmtq(x.qty)} ${unitS(P)}</b>${P.price>0?(()=>{const q=pq(P);return' — المتبقي عند المقاول الرئيسي (حاليًا): <b>'+fmtq(q.rem)+' '+unitS(P)+'</b>';})():''}</p>`:''}${x.note?`<p>ملاحظات: ${esc(x.note)}</p>`:''}${rc.length?`<h3>التحصيلات</h3><table class="tbl"><tbody>${rc.map(e=>`<tr><td>${fdate(e.date)}</td><td>${esc(e.desc)}</td><td class="n">${fmt(e.lines[0].dr)}</td></tr>`).join('')}</tbody></table>`:''}</div>`,[{t:'🧾 فاتورة ضريبية (QR)',cls:'pri',fn:()=>{taxInvoice(id);return false;}},{t:'🖨 طباعة',fn:()=>{document.body.classList.add('pm');window.print();setTimeout(()=>document.body.classList.remove('pm'),500);return false;}},{t:'إغلاق',fn:()=>{}}],true);}
 
 /* ---------- قيود اليومية ---------- */
 const TYPEN={manual:'يدوي',quick:'عملية سريعة',extract:'مستخلص',receipt:'تحصيل',opening:'افتتاحي',closing:'إقفال',loandraw:'استلام قرض',loanpay:'سداد قسط',bradv:'سلفة موظف (تلقائي)',brloan:'سلفة بقسط (تلقائي)',brsal:'صرف راتب (تلقائي)',brflt:'مصروف سيارة (تلقائي)',payroll:'مرتبات',paysal:'صرف مرتبات',empadv:'سلفة موظف',leave:'إجازة / تذاكر',eosbadj:'نهاية خدمة',taxacc:'مخصص زكاة',subwork:'أعمال مقاول باطن',subpay:'دفعة مقاول باطن',subded:'خصم / مخالفة على مقاول',subadvapp:'تسوية دفعة مقدمة (تلقائي)'};
@@ -1431,7 +1437,7 @@ function taxInvoice(id){const x=DB.extracts.find(v=>v.id===id),P=projOf(x.projec
  const row=(l,n,cl)=>`<tr class="${cl||''}"><td>${l}</td><td class="n">${fmtc(n)}</td></tr>`;
  modal('فاتورة ضريبية '+esc(x.invNo),`<div class="stmt"><div class="rhead"><h2>فاتورة ضريبية &nbsp;/&nbsp; Tax Invoice</h2><p>رقم الفاتورة: <b>${esc(x.invNo)}</b> — التاريخ: <b>${fdate(x.date)}</b></p></div>
  <table class="tbl"><tbody><tr><td style="width:50%"><b>البائع</b><br>${esc(S.company||'—')}<br>الرقم الضريبي: <b>${esc(S.vatNo||'—')}</b><br>السجل التجاري: ${esc(S.crNo||'—')}<br>${esc(S.address||'')}</td><td><b>المشتري</b><br>${esc(P.client||'')}<br>الرقم الضريبي: <b>${esc(P.clientVat||'—')}</b><br>${esc(P.clientAddr||'')}</td></tr></tbody></table><br>
- <table class="tbl"><thead><tr><th>الوصف</th><th class="n">الكمية</th><th class="n">سعر الوحدة</th><th class="n">الخاضع للضريبة</th><th class="n">نسبة الضريبة</th><th class="n">الضريبة</th><th class="n">الإجمالي</th></tr></thead><tbody><tr><td>أعمال مستخلص رقم ${esc(x.no)} — ${esc(P.name||'')}${x.qty?' — الكمية: '+fmtq(x.qty)+' '+unitS(P):''}${c.base!==c.work?'<br><small>قيمة الأعمال '+fmt(c.work)+' − خصومات '+fmt(r2(c.work-c.base))+'</small>':''}</td><td class="n">1</td><td class="n">${fmt(c.base)}</td><td class="n">${fmt(c.base)}</td><td class="n">${c.base>0?r2(c.vat/c.base*100):0}%</td><td class="n">${fmt(c.vat)}</td><td class="n">${fmt(tot)}</td></tr></tbody></table>
+ <table class="tbl"><thead><tr><th>الوصف</th><th class="n">الكمية</th><th class="n">سعر الوحدة</th><th class="n">الخاضع للضريبة</th><th class="n">نسبة الضريبة</th><th class="n">الضريبة</th><th class="n">الإجمالي</th></tr></thead><tbody>${xInvRows(x,P,c,tot)}</tbody></table>
  <div style="display:flex;gap:24px;align-items:flex-start;margin-top:14px;flex-wrap:wrap"><div style="width:130px;height:130px;flex:none" id="qrbox">${qrSvg(b64)}</div><table class="tbl rep" style="max-width:420px;flex:1"><tbody>${row('الإجمالي الخاضع للضريبة',c.base)}${row('ضريبة القيمة المضافة ('+(c.base>0?r2(c.vat/c.base*100):0)+'%)',c.vat)}${row('إجمالي الفاتورة شامل الضريبة',tot,'rf')}${c.ret?row('− محتجز ضمان أعمال (يُخصم من المبلغ المستحق، ولا يقلل الضريبة)',-c.ret)+row('المطلوب سداده حاليًا',c.net,'rt'):''}</tbody></table></div>
  <p class="hint" style="margin-top:10px">شروط الدفع: ${c.ret?'يُحتجز '+fmt(c.ret)+' ('+x.retPct+'%) ضمان أعمال. ':''}${c.adv?'يُخصم '+fmt(c.adv)+' دفعة مقدمة. ':''}${c.advV?'ويُخصم '+fmt(c.advV)+' ضريبة الدفعة المقدمة. ':''}${c.oth?'يُخصم '+fmt(c.oth)+' خصومات أخرى. ':''}صافي المستحق: <b>${fmt(c.net)}</b></p></div>
  ${S.vatNo?'':'<div class="alert noprint">⚠️ اكتب الرقم الضريبي وبيانات المؤسسة من «الإعدادات» — الفاتورة الضريبية لازم تحتوي عليهم.</div>'}${P.clientVat?'':'<div class="hint noprint">لو العميل مسجل في الضريبة اكتب رقمه الضريبي من بيانات المشروع.</div>'}
@@ -1780,6 +1786,35 @@ Object.assign(ACT,{
 document.addEventListener('input',e=>{const t=e.target;
  if(t.closest('#swf'))subWorkPreview();
  const f=t.closest('#xf');if(f&&t.dataset.k==='qty'){const P=projOf($('[data-k=project]',f).value),q=num(t.value);if(P&&+P.price>0&&q>0){$('[data-k=work]',f).value=r2(q*P.price);}xPreview();}});
+
+/* ===== بنود المستخلص (أكتر من بند / أكتر من نوع متر) ===== */
+const XU=[['m2','م² (متر مسطح)'],['ml','م.ط (متر طولي)'],['m3','م³ (متر مكعب)'],['ea','عدد'],['ls','مقطوعية']];
+const xuL=u=>({m2:'م²',ml:'م.ط',m3:'م³',ea:'عدد',ls:'مقطوعية'})[u]||u||'';
+(function(){const st=document.createElement('style');st.textContent='.xit{display:grid;grid-template-columns:3fr 1.3fr .9fr .9fr 1fr auto;gap:6px;align-items:start;margin:6px 0;padding:8px;border:1px solid var(--bd,#dde2ea);border-radius:8px;background:#fafbfc}.xit textarea,.xit input,.xit select{width:100%;box-sizing:border-box;font:inherit;padding:6px 8px;border:1px solid #cfd6e0;border-radius:6px}.xit textarea{min-height:52px;resize:vertical}.xit .xi-a{font-weight:700;padding-top:8px;text-align:left;direction:ltr}@media(max-width:700px){.xit{grid-template-columns:1fr 1fr}.xit textarea{grid-column:1/-1}}';document.head.appendChild(st);})();
+function xItemRowHTML(it){it=it||{};const P=projOf(($('#xf [data-k=project]')||{}).value);const du=it.unit||(P&&P.unit)||'m2';
+ return`<div class="xit"><textarea class="xi-d" placeholder="وصف البند (مثلاً: توريد وتركيب بلاط إنترلوك...)">${esc(it.d||'')}</textarea><select class="xi-u">${XU.map(u=>`<option value="${u[0]}"${u[0]===du?' selected':''}>${u[1]}</option>`).join('')}</select><input class="xi-q" inputmode="decimal" autocomplete="off" placeholder="الكمية" value="${it.qty?esc(it.qty):''}"><input class="xi-p" inputmode="decimal" autocomplete="off" placeholder="سعر الوحدة" value="${it.price?esc(it.price):''}"><div class="xi-a">0.00</div><button type="button" class="mini" data-xdel="1" title="حذف البند">✕</button></div>`;}
+function xItemsRaw(){return $$('#xf .xit').map(r=>({d:$('.xi-d',r).value.trim(),unit:$('.xi-u',r).value,qty:num($('.xi-q',r).value),price:num($('.xi-p',r).value),row:r}));}
+function xItemsRead(){return xItemsRaw().filter(i=>i.qty>0&&i.price>0).map(i=>({d:i.d,unit:i.unit,qty:r2(i.qty),price:r2(i.price),amt:r2(i.qty*i.price)}));}
+function xItemsBad(){const r=xItemsRaw();for(let k=0;k<r.length;k++){const i=r[k];const any=i.d||i.qty||i.price;if(any&&!(i.qty>0&&i.price>0))return'البند رقم '+(k+1)+' ناقص — اكتب الكمية وسعر الوحدة (أو احذف البند)';}return'';}
+function xItemsInit(ex){const box=$('#xitems');if(!box)return;box.innerHTML=((ex&&ex.items)||[]).map(xItemRowHTML).join('');}
+function xItemsSync(){const f=$('#xf');if(!f)return;const raw=xItemsRaw();raw.forEach(i=>{$('.xi-a',i.row).textContent=fmt(r2(i.qty*i.price));});
+ const it=xItemsRead(),W=$('[data-k=work]',f),Q=$('[data-k=qty]',f),n=$('#xitnote');if(!W)return;
+ if(it.length){const P=projOf($('[data-k=project]',f).value);const sum=r2(it.reduce((a,i)=>a+i.amt,0));W.value=sum;W.readOnly=true;W.style.background='#f1f4f8';
+  const q=r2(it.filter(i=>P&&i.unit===(P.unit||'m2')).reduce((a,i)=>a+i.qty,0));Q.value=q||'';Q.readOnly=true;Q.style.background='#f1f4f8';
+  if(n)n.innerHTML='قيمة الأعمال = مجموع البنود: <b>'+fmt(sum)+'</b>'+(P&&P.price>0?' — متابعة الكميات على المشروع بتحسب بنود '+(UNITS[P.unit||'m2'][1])+' بس.':'');}
+ else{W.readOnly=false;W.style.background='';Q.readOnly=false;Q.style.background='';if(n)n.textContent='';}}
+document.addEventListener('click',e=>{const a=e.target.closest('[data-xadd]'),d=e.target.closest('[data-xdel]');
+ if(a){$('#xitems').insertAdjacentHTML('beforeend',xItemRowHTML());xPreview();const r=$$('#xf .xit').pop();if(r)$('.xi-d',r).focus();}
+ else if(d){d.closest('.xit').remove();xPreview();}});
+function xItemsTable(x){if(!x.items||!x.items.length)return'';let t=0;
+ return`<h3 style="margin:14px 0 6px">بنود المستخلص</h3><table class="tbl"><thead><tr><th>م</th><th>البيان</th><th>الوحدة</th><th class="n">الكمية</th><th class="n">سعر الوحدة</th><th class="n">القيمة</th></tr></thead><tbody>${x.items.map((i,k)=>{const a=r2(i.qty*i.price);t+=a;return`<tr><td>${k+1}</td><td>${esc(i.d||'')}</td><td>${xuL(i.unit)}</td><td class="n">${fmtq(i.qty)}</td><td class="n">${fmt(i.price)}</td><td class="n">${fmt(a)}</td></tr>`;}).join('')}</tbody><tfoot><tr><td colspan="5">إجمالي قيمة الأعمال</td><td class="n">${fmt(r2(t))}</td></tr></tfoot></table>`;}
+function xInvRows(x,P,c,tot){
+ if(!x.items||!x.items.length)return`<tr><td>أعمال مستخلص رقم ${esc(x.no)} — ${esc(P.name||'')}${x.qty?' — الكمية: '+fmtq(x.qty)+' '+unitS(P):''}${c.base!==c.work?'<br><small>قيمة الأعمال '+fmt(c.work)+' − خصومات '+fmt(r2(c.work-c.base))+'</small>':''}</td><td class="n">1</td><td class="n">${fmt(c.base)}</td><td class="n">${fmt(c.base)}</td><td class="n">${c.base>0?r2(c.vat/c.base*100):0}%</td><td class="n">${fmt(c.vat)}</td><td class="n">${fmt(tot)}</td></tr>`;
+ const rows=x.items.map(i=>({d:i.d||'بند',q:fmtq(i.qty)+' '+xuL(i.unit),p:i.price,t:r2(i.qty*i.price)}));
+ if(c.base!==c.work)rows.push({d:'خصومات قبل الضريبة (دفعة مقدمة / أخرى)',q:'',p:'',t:r2(c.base-c.work)});
+ const rate=c.base>0?r2(c.vat/c.base*100):0;let used=0;
+ return rows.map((r,k)=>{const v=(k===rows.length-1)?r2(c.vat-used):r2(c.base?c.vat*r.t/c.base:0);used=r2(used+v);
+  return`<tr><td>${esc(r.d)}</td><td class="n">${r.q}</td><td class="n">${r.p===''?'':fmt(r.p)}</td><td class="n">${fmt(r.t)}</td><td class="n">${rate}%</td><td class="n">${fmt(v)}</td><td class="n">${fmt(r2(r.t+v))}</td></tr>`;}).join('');}
 
 /* ===== v4: طباعة عامة + لوجو + إجازات الموظفين ===== */
 function updatePrintFrame(){const s=DB.settings;
